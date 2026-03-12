@@ -1,0 +1,814 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>OMR Scanner — Leitor de Cartão-Resposta</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=DM+Sans:wght@300;400;500;700&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #0d0f14;
+    --surface: #13161e;
+    --surface2: #1b1f2b;
+    --border: #252a38;
+    --accent: #4fffb0;
+    --accent2: #ff6b6b;
+    --accent3: #ffd93d;
+    --text: #e8eaf0;
+    --muted: #5a607a;
+    --mono: "Space Mono", monospace;
+    --sans: "DM Sans", sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Grid background */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(79,255,176,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(79,255,176,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .app { position: relative; z-index: 1; max-width: 1100px; margin: 0 auto; padding: 32px 20px 80px; }
+
+  /* Header */
+  header {
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
+    margin-bottom: 48px;
+    padding-bottom: 32px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .logo-mark {
+    width: 48px; height: 48px;
+    background: var(--accent);
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+  }
+  .logo-mark svg { width: 28px; height: 28px; }
+
+  h1 {
+    font-family: var(--mono);
+    font-size: clamp(1.3rem, 3vw, 1.9rem);
+    font-weight: 700;
+    color: var(--text);
+    letter-spacing: -0.5px;
+    line-height: 1.2;
+  }
+  h1 span { color: var(--accent); }
+
+  .subtitle {
+    font-size: 0.85rem;
+    color: var(--muted);
+    margin-top: 4px;
+    font-family: var(--mono);
+  }
+
+  /* Two-column layout */
+  .main-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 24px;
+    align-items: start;
+  }
+  @media (max-width: 720px) {
+    .main-grid { grid-template-columns: 1fr; }
+  }
+
+  /* Cards */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+
+  .card-header {
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .card-header h2 {
+    font-family: var(--mono);
+    font-size: 0.78rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    color: var(--muted);
+  }
+  .card-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+    animation: pulse 2s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.3; }
+  }
+
+  .card-body { padding: 20px; }
+
+  /* Upload zone */
+  .upload-zone {
+    border: 2px dashed var(--border);
+    border-radius: 10px;
+    padding: 40px 20px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.2s;
+    position: relative;
+    background: var(--surface2);
+  }
+  .upload-zone:hover, .upload-zone.drag-over {
+    border-color: var(--accent);
+    background: rgba(79,255,176,0.04);
+  }
+  .upload-zone input {
+    position: absolute; inset: 0;
+    opacity: 0; cursor: pointer; width: 100%; height: 100%;
+  }
+  .upload-icon { font-size: 2.5rem; margin-bottom: 12px; }
+  .upload-label {
+    font-size: 0.9rem;
+    color: var(--text);
+    font-weight: 500;
+  }
+  .upload-hint {
+    font-size: 0.75rem;
+    color: var(--muted);
+    margin-top: 6px;
+    font-family: var(--mono);
+  }
+
+  /* Preview */
+  #preview-wrap { display: none; margin-top: 16px; position: relative; }
+  #preview-img {
+    width: 100%;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    max-height: 320px;
+    object-fit: cover;
+  }
+  .preview-badge {
+    position: absolute;
+    top: 8px; right: 8px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 4px 10px;
+    font-size: 0.72rem;
+    font-family: var(--mono);
+    color: var(--accent);
+  }
+
+  /* Settings */
+  .setting-row {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 16px;
+  }
+  .setting-row label {
+    font-size: 0.78rem;
+    font-family: var(--mono);
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+  }
+  .setting-row input[type="number"],
+  .setting-row textarea {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 14px;
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 0.85rem;
+    width: 100%;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+  .setting-row input:focus,
+  .setting-row textarea:focus { border-color: var(--accent); }
+  .setting-row textarea { resize: vertical; min-height: 100px; }
+
+  .hint-text {
+    font-size: 0.72rem;
+    color: var(--muted);
+    font-family: var(--mono);
+    margin-top: 2px;
+  }
+
+  /* Scan button */
+  .btn-scan {
+    width: 100%;
+    padding: 14px;
+    background: var(--accent);
+    color: #0d0f14;
+    border: none;
+    border-radius: 8px;
+    font-family: var(--mono);
+    font-size: 0.9rem;
+    font-weight: 700;
+    cursor: pointer;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    transition: all 0.2s;
+    margin-top: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+  }
+  .btn-scan:hover { background: #6bffc4; transform: translateY(-1px); }
+  .btn-scan:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+
+  .btn-clear {
+    width: 100%;
+    padding: 10px;
+    background: transparent;
+    color: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-family: var(--mono);
+    font-size: 0.75rem;
+    cursor: pointer;
+    margin-top: 8px;
+    transition: all 0.2s;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+  }
+  .btn-clear:hover { border-color: var(--accent2); color: var(--accent2); }
+
+  /* Results */
+  #results-wrap { display: none; }
+
+  .status-bar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px;
+    border-radius: 8px;
+    margin-bottom: 20px;
+    font-family: var(--mono);
+    font-size: 0.8rem;
+    font-weight: 700;
+  }
+  .status-bar.success { background: rgba(79,255,176,0.08); border: 1px solid rgba(79,255,176,0.3); color: var(--accent); }
+  .status-bar.error { background: rgba(255,107,107,0.08); border: 1px solid rgba(255,107,107,0.3); color: var(--accent2); }
+
+  .score-display {
+    text-align: center;
+    padding: 24px;
+    background: var(--surface2);
+    border-radius: 10px;
+    margin-bottom: 20px;
+    border: 1px solid var(--border);
+  }
+  .score-number {
+    font-family: var(--mono);
+    font-size: 3rem;
+    font-weight: 700;
+    color: var(--accent);
+    line-height: 1;
+  }
+  .score-label {
+    font-size: 0.75rem;
+    color: var(--muted);
+    font-family: var(--mono);
+    margin-top: 6px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+  }
+  .score-bar-bg {
+    background: var(--surface);
+    border-radius: 4px;
+    height: 6px;
+    margin-top: 16px;
+    overflow: hidden;
+  }
+  .score-bar-fill {
+    height: 100%;
+    background: var(--accent);
+    border-radius: 4px;
+    transition: width 1s ease;
+  }
+
+  /* Answer table */
+  .answers-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+    gap: 8px;
+    max-height: 380px;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+  .answers-grid::-webkit-scrollbar { width: 4px; }
+  .answers-grid::-webkit-scrollbar-track { background: var(--surface2); border-radius: 2px; }
+  .answers-grid::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  .answer-chip {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .answer-chip.correct { border-color: rgba(79,255,176,0.4); background: rgba(79,255,176,0.05); }
+  .answer-chip.wrong { border-color: rgba(255,107,107,0.4); background: rgba(255,107,107,0.05); }
+  .answer-chip.blank { border-color: rgba(255,217,61,0.3); background: rgba(255,217,61,0.04); }
+
+  .q-num {
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    color: var(--muted);
+  }
+  .q-answer {
+    font-family: var(--mono);
+    font-size: 1rem;
+    font-weight: 700;
+  }
+  .answer-chip.correct .q-answer { color: var(--accent); }
+  .answer-chip.wrong .q-answer { color: var(--accent2); }
+  .answer-chip.blank .q-answer { color: var(--accent3); }
+
+  .chip-icon { font-size: 0.85rem; }
+
+  /* Warnings */
+  .warnings-box {
+    margin-top: 16px;
+    padding: 12px 16px;
+    background: rgba(255,217,61,0.06);
+    border: 1px solid rgba(255,217,61,0.25);
+    border-radius: 8px;
+  }
+  .warnings-box p {
+    font-size: 0.75rem;
+    font-family: var(--mono);
+    color: var(--accent3);
+    line-height: 1.6;
+  }
+
+  /* Debug image */
+  .debug-section { margin-top: 20px; }
+  .debug-toggle {
+    background: none;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    padding: 6px 14px;
+    border-radius: 6px;
+    cursor: pointer;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    transition: all 0.2s;
+  }
+  .debug-toggle:hover { border-color: var(--muted); color: var(--text); }
+  #debug-img-wrap { display: none; margin-top: 12px; }
+  #debug-img {
+    width: 100%;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+  }
+
+  /* Loader */
+  .loader-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(13,15,20,0.85);
+    backdrop-filter: blur(4px);
+    z-index: 100;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 20px;
+  }
+  .loader-overlay.active { display: flex; }
+  .loader-ring {
+    width: 56px; height: 56px;
+    border: 3px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .loader-text {
+    font-family: var(--mono);
+    font-size: 0.85rem;
+    color: var(--muted);
+    letter-spacing: 1px;
+  }
+
+  /* Toast */
+  .toast {
+    position: fixed;
+    bottom: 24px; left: 50%;
+    transform: translateX(-50%) translateY(80px);
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 24px;
+    font-family: var(--mono);
+    font-size: 0.8rem;
+    color: var(--text);
+    transition: transform 0.3s ease;
+    z-index: 200;
+    white-space: nowrap;
+  }
+  .toast.show { transform: translateX(-50%) translateY(0); }
+
+  /* Full-width results row */
+  .full-row {
+    grid-column: 1 / -1;
+  }
+
+  /* API config notice */
+  .api-notice {
+    background: rgba(79,255,176,0.04);
+    border: 1px solid rgba(79,255,176,0.2);
+    border-radius: 8px;
+    padding: 12px 16px;
+    font-size: 0.75rem;
+    font-family: var(--mono);
+    color: var(--muted);
+    margin-bottom: 16px;
+  }
+  .api-notice strong { color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header>
+    <div class="logo-mark">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#0d0f14" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="4"/>
+        <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/>
+      </svg>
+    </div>
+    <div>
+      <h1>OMR <span>Scanner</span></h1>
+      <div class="subtitle">// leitor óptico de cartão-resposta via OpenCV</div>
+    </div>
+  </header>
+
+  <div class="main-grid">
+
+    <!-- LEFT: Upload + Config -->
+    <div style="display:flex;flex-direction:column;gap:20px;">
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-dot"></div>
+          <h2>01 — Imagem</h2>
+        </div>
+        <div class="card-body">
+          <div class="upload-zone" id="drop-zone">
+            <input type="file" id="file-input" accept="image/*" capture="environment" />
+            <div class="upload-icon">📷</div>
+            <div class="upload-label">Tire uma foto ou selecione a imagem</div>
+            <div class="upload-hint">JPG, PNG · Câmera do celular · Até 20MB</div>
+          </div>
+          <div id="preview-wrap">
+            <img id="preview-img" src="" alt="Preview" />
+            <div class="preview-badge" id="preview-badge">—</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-dot" style="background:#ffd93d"></div>
+          <h2>02 — Configuração</h2>
+        </div>
+        <div class="card-body">
+
+          <div class="api-notice">
+            <strong>API:</strong> configure o endpoint do servidor Flask abaixo.
+            Por padrão aponta para <strong>localhost:5000</strong>.
+          </div>
+
+          <div class="setting-row">
+            <label>URL do Servidor</label>
+            <input type="text" id="api-url" value="http://localhost:5000/api/scan" />
+          </div>
+
+          <div class="setting-row">
+            <label>Nº de Questões</label>
+            <input type="number" id="num-questions" value="26" min="1" max="100" />
+          </div>
+
+          <div class="setting-row">
+            <label>Gabarito (opcional)</label>
+            <textarea id="answer-key" placeholder='{"1":"A","2":"C","3":"B","4":"D", ...}'></textarea>
+            <div class="hint-text">JSON: { "questão": "letra" } — deixe vazio para não pontuar</div>
+          </div>
+
+          <button class="btn-scan" id="btn-scan" onclick="runScan()">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+              <circle cx="12" cy="12" r="3"/>
+            </svg>
+            Escanear Cartão
+          </button>
+
+          <button class="btn-clear" onclick="clearAll()">↺ Limpar tudo</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT: Results -->
+    <div>
+      <div id="results-wrap">
+        <div class="card">
+          <div class="card-header">
+            <div class="card-dot" style="background:#ff6b6b"></div>
+            <h2>03 — Resultado</h2>
+          </div>
+          <div class="card-body">
+
+            <div class="status-bar success" id="status-bar">
+              <span>✓</span>
+              <span id="status-text">Processado com sucesso</span>
+            </div>
+
+            <div id="score-section" style="display:none">
+              <div class="score-display">
+                <div class="score-number" id="score-num">—</div>
+                <div class="score-label" id="score-label">acertos</div>
+                <div class="score-bar-bg">
+                  <div class="score-bar-fill" id="score-bar" style="width:0%"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="answers-grid" id="answers-grid"></div>
+
+            <div id="warnings-wrap"></div>
+
+            <div class="debug-section" id="debug-section" style="display:none">
+              <button class="debug-toggle" onclick="toggleDebug()">
+                🔬 Ver imagem processada
+              </button>
+              <div id="debug-img-wrap">
+                <img id="debug-img" src="" alt="Debug" />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Placeholder before scan -->
+      <div id="placeholder-card" class="card">
+        <div class="card-body" style="padding:48px 20px;text-align:center;">
+          <div style="font-size:3rem;margin-bottom:16px;">🎯</div>
+          <div style="font-family:var(--mono);font-size:0.85rem;color:var(--muted);">
+            Envie uma imagem do<br/>cartão-resposta para começar.
+          </div>
+          <div style="margin-top:24px;font-size:0.72rem;font-family:var(--mono);color:var(--border);line-height:2;">
+            → Enquadre bem o cartão<br/>
+            → Boa iluminação<br/>
+            → Foto frontal (sem ângulo)<br/>
+            → Respostas preenchidas com caneta preta
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- Loader -->
+<div class="loader-overlay" id="loader">
+  <div class="loader-ring"></div>
+  <div class="loader-text">PROCESSANDO CARTÃO...</div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<script>
+let selectedFile = null;
+let lastResult = null;
+
+// --- File handling ---
+const fileInput = document.getElementById("file-input");
+const dropZone = document.getElementById("drop-zone");
+const previewWrap = document.getElementById("preview-wrap");
+const previewImg = document.getElementById("preview-img");
+const previewBadge = document.getElementById("preview-badge");
+
+fileInput.addEventListener("change", (e) => {
+  const f = e.target.files[0];
+  if (f) loadFile(f);
+});
+
+dropZone.addEventListener("dragover", (e) => {
+  e.preventDefault();
+  dropZone.classList.add("drag-over");
+});
+dropZone.addEventListener("dragleave", () => dropZone.classList.remove("drag-over"));
+dropZone.addEventListener("drop", (e) => {
+  e.preventDefault();
+  dropZone.classList.remove("drag-over");
+  const f = e.dataTransfer.files[0];
+  if (f && f.type.startsWith("image/")) loadFile(f);
+});
+
+function loadFile(f) {
+  selectedFile = f;
+  const url = URL.createObjectURL(f);
+  previewImg.src = url;
+  previewWrap.style.display = "block";
+  const kb = (f.size / 1024).toFixed(0);
+  previewBadge.textContent = `${f.name} · ${kb}KB`;
+}
+
+// --- Scan ---
+async function runScan() {
+  if (!selectedFile) {
+    showToast("⚠️ Selecione uma imagem primeiro.");
+    return;
+  }
+
+  const apiUrl = document.getElementById("api-url").value.trim();
+  const numQ = document.getElementById("num-questions").value;
+  const keyRaw = document.getElementById("answer-key").value.trim();
+
+  const formData = new FormData();
+  formData.append("image", selectedFile);
+  formData.append("num_questions", numQ);
+  if (keyRaw) formData.append("answer_key", keyRaw);
+
+  setLoading(true);
+
+  try {
+    const res = await fetch(apiUrl, { method: "POST", body: formData });
+    const data = await res.json();
+    lastResult = data;
+    renderResults(data);
+  } catch (err) {
+    showError("Não foi possível conectar ao servidor. Certifique-se que o backend está rodando em " + apiUrl);
+    console.error(err);
+  } finally {
+    setLoading(false);
+  }
+}
+
+// --- Render results ---
+function renderResults(data) {
+  document.getElementById("placeholder-card").style.display = "none";
+  document.getElementById("results-wrap").style.display = "block";
+
+  const statusBar = document.getElementById("status-bar");
+  const statusText = document.getElementById("status-text");
+
+  if (!data.success) {
+    statusBar.className = "status-bar error";
+    statusText.textContent = data.error || "Erro ao processar imagem.";
+    document.getElementById("answers-grid").innerHTML = "";
+    document.getElementById("score-section").style.display = "none";
+    document.getElementById("debug-section").style.display = "none";
+    return;
+  }
+
+  statusBar.className = "status-bar success";
+  statusText.textContent = `${data.total_questions} questões detectadas`;
+
+  // Score
+  const scoreSection = document.getElementById("score-section");
+  if (data.score !== null && data.score !== undefined) {
+    scoreSection.style.display = "block";
+    document.getElementById("score-num").textContent = `${data.score}/${data.score_total}`;
+    const pct = Math.round((data.score / data.score_total) * 100);
+    document.getElementById("score-label").textContent = `acertos · ${pct}%`;
+    setTimeout(() => {
+      document.getElementById("score-bar").style.width = pct + "%";
+    }, 100);
+  } else {
+    scoreSection.style.display = "none";
+  }
+
+  // Parse answer key for comparison
+  let answerKey = {};
+  const keyRaw = document.getElementById("answer-key").value.trim();
+  if (keyRaw) {
+    try { answerKey = JSON.parse(keyRaw); } catch (_) {}
+    // Normalize keys to ints
+    const norm = {};
+    for (const [k, v] of Object.entries(answerKey)) norm[parseInt(k)] = v.toUpperCase();
+    answerKey = norm;
+  }
+
+  // Answers grid
+  const grid = document.getElementById("answers-grid");
+  grid.innerHTML = "";
+  const hasKey = Object.keys(answerKey).length > 0;
+
+  for (const [qNum, letter] of Object.entries(data.answers)) {
+    const q = parseInt(qNum);
+    const chip = document.createElement("div");
+    let cls = "answer-chip";
+    let icon = "";
+
+    if (!letter) {
+      cls += " blank";
+      icon = "⚠️";
+    } else if (hasKey) {
+      const correct = answerKey[q];
+      if (correct && correct === letter) { cls += " correct"; icon = "✓"; }
+      else if (correct) { cls += " wrong"; icon = "✗"; }
+    }
+
+    chip.className = cls;
+    chip.innerHTML = `
+      <span class="q-num">Q${q}</span>
+      <span class="q-answer">${letter || "—"}</span>
+      <span class="chip-icon">${icon}</span>
+    `;
+    grid.appendChild(chip);
+  }
+
+  // Warnings
+  const warnWrap = document.getElementById("warnings-wrap");
+  warnWrap.innerHTML = "";
+  if (data.warnings && data.warnings.length > 0) {
+    const box = document.createElement("div");
+    box.className = "warnings-box";
+    box.innerHTML = data.warnings.map(w => `<p>⚠ ${w}</p>`).join("");
+    warnWrap.appendChild(box);
+  }
+
+  // Debug image
+  if (data.debug_image_b64) {
+    document.getElementById("debug-section").style.display = "block";
+    document.getElementById("debug-img").src = "data:image/jpeg;base64," + data.debug_image_b64;
+  }
+}
+
+function toggleDebug() {
+  const wrap = document.getElementById("debug-img-wrap");
+  wrap.style.display = wrap.style.display === "none" ? "block" : "none";
+}
+
+function clearAll() {
+  selectedFile = null;
+  fileInput.value = "";
+  previewWrap.style.display = "none";
+  previewImg.src = "";
+  document.getElementById("results-wrap").style.display = "none";
+  document.getElementById("placeholder-card").style.display = "block";
+  document.getElementById("score-bar").style.width = "0%";
+}
+
+function showError(msg) {
+  document.getElementById("placeholder-card").style.display = "none";
+  document.getElementById("results-wrap").style.display = "block";
+  const statusBar = document.getElementById("status-bar");
+  statusBar.className = "status-bar error";
+  document.getElementById("status-text").textContent = msg;
+  document.getElementById("answers-grid").innerHTML = "";
+  document.getElementById("score-section").style.display = "none";
+  document.getElementById("debug-section").style.display = "none";
+  document.getElementById("warnings-wrap").innerHTML = "";
+}
+
+function setLoading(on) {
+  document.getElementById("loader").classList.toggle("active", on);
+  document.getElementById("btn-scan").disabled = on;
+}
+
+function showToast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  setTimeout(() => t.classList.remove("show"), 3000);
+}
+</script>
+</body>
+</html>
